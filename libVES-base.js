@@ -738,16 +738,32 @@ libVES.prototype = {
 	    return new cls(libVES.Util.B64ToByteArray(ss[1]));
 	});
     },
+    // cipherText is "<seed>.<ctext>": a random seed per message, mixed into
+    // the secret's IV (libVES.Cipher seedIV), so that the same secret never
+    // encrypts twice under the same IV. A legacy cipherText is "<ctext>" alone,
+    // encrypted under the secret's IV as is; decryptText still reads it.
+    textSeedSize: 16,
     encryptText: function(openText,secret) {
+	var self = this;
 	return this.secretToCipher(secret).then(function(ci) {
+	    var seed = null;
+	    if (ci.ivSize) {
+		seed = new Uint8Array(self.textSeedSize);
+		crypto.getRandomValues(seed);
+		ci.seedIV(seed);
+	    }
 	    return ci.encrypt(libVES.Util.StringToByteArray(openText),true).then(function(buf) {
-		return libVES.Util.ByteArrayToB64W(buf);
+		var ctext = libVES.Util.ByteArrayToB64W(buf);
+		return seed ? libVES.Util.ByteArrayToB64W(seed) + '.' + ctext : ctext;
 	    });
 	});
     },
     decryptText: function(cipherText,secret) {
+	var ct = String(cipherText).split('.');
+	if (ct.length > 2 || (ct.length > 1 && !ct[0])) return Promise.reject(new libVES.Error('InvalidValue','Invalid cipherText'));
 	return this.secretToCipher(secret).then(function(ci) {
-	    return ci.decrypt(libVES.Util.B64ToByteArray(cipherText),true).then(function(buf) {
+	    if (ct.length > 1) ci.seedIV(libVES.Util.B64ToByteArray(ct[0]));
+	    return ci.decrypt(libVES.Util.B64ToByteArray(ct[ct.length - 1]),true).then(function(buf) {
 		return libVES.Util.ByteArrayToString(buf);
 	    });
 	});

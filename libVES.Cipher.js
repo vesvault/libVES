@@ -70,6 +70,23 @@ libVES.Cipher.prototype = {
     getMeta: function() {
 	return {a: this.a};
     },
+    // Replace the IV with SHA-256(IV || seed), truncated to ivSize, so that
+    // one secret can encrypt many messages: each message carries its own
+    // random seed, and so gets its own IV.
+    seedIV: function(seed) {
+	var self = this;
+	if (!this.ivSize) return this;
+	if (!seed || !seed.byteLength) throw new libVES.Error('InvalidValue','Empty cipher seed');
+	this.IV = this.IV.then(function(iv) {
+	    var buf = new Uint8Array(iv.byteLength + seed.byteLength);
+	    buf.set(new Uint8Array(iv), 0);
+	    buf.set(new Uint8Array(seed), iv.byteLength);
+	    return crypto.subtle.digest('SHA-256', buf).then(function(sha) {
+		return new Uint8Array(sha).slice(0, self.ivSize);
+	    });
+	});
+	return this;
+    },
     buildKey: function(key) {
 	if (!this.algo) return Promise.resolve(key);
 	return crypto.subtle.importKey('raw',key,this.algo,true,['encrypt','decrypt']);
